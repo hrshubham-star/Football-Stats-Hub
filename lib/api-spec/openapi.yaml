@@ -3,13 +3,21 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Football Analytics Dashboard API - proxies API-Football (RapidAPI)
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: players
+    description: Player operations
+  - name: leagues
+    description: League operations
+  - name: teams
+    description: Team operations
+  - name: dashboard
+    description: Dashboard aggregations
 paths:
   /healthz:
     get:
@@ -24,6 +32,241 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /players/search:
+    get:
+      operationId: searchPlayers
+      tags: [players]
+      summary: Search players by name
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: league
+          in: query
+          required: false
+          schema:
+            type: ["integer", "null"]
+        - name: team
+          in: query
+          required: false
+          schema:
+            type: ["integer", "null"]
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: Player search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerSearchResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /players/{id}:
+    get:
+      operationId: getPlayer
+      tags: [players]
+      summary: Get player details and stats
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: Player details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerDetailResponse"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /players/compare:
+    get:
+      operationId: comparePlayers
+      tags: [players]
+      summary: Compare two players side by side
+      parameters:
+        - name: player1
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: player2
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: Player comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerCompareResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /leagues:
+    get:
+      operationId: getLeagues
+      tags: [leagues]
+      summary: Get available leagues
+      parameters:
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: List of leagues
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaguesResponse"
+
+  /teams:
+    get:
+      operationId: getTeams
+      tags: [teams]
+      summary: Get teams in a league
+      parameters:
+        - name: league
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: List of teams
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamsResponse"
+
+  /dashboard/top-scorers:
+    get:
+      operationId: getTopScorers
+      tags: [dashboard]
+      summary: Get top scorers for a league and season
+      parameters:
+        - name: league
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: Top scorers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerSearchResponse"
+
+  /dashboard/top-assists:
+    get:
+      operationId: getTopAssists
+      tags: [dashboard]
+      summary: Get top assist providers for a league and season
+      parameters:
+        - name: league
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: Top assist providers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerSearchResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get dashboard summary stats for a league
+      parameters:
+        - name: league
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: season
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 2023
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +277,267 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    PlayerInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        firstname:
+          type: string
+        lastname:
+          type: string
+        age:
+          type: ["integer", "null"]
+        nationality:
+          type: ["string", "null"]
+        photo:
+          type: ["string", "null"]
+        position:
+          type: ["string", "null"]
+        height:
+          type: ["string", "null"]
+        weight:
+          type: ["string", "null"]
+      required:
+        - id
+        - name
+
+    TeamInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        logo:
+          type: ["string", "null"]
+      required:
+        - id
+        - name
+
+    LeagueInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        country:
+          type: string
+        logo:
+          type: ["string", "null"]
+        flag:
+          type: ["string", "null"]
+        season:
+          type: integer
+      required:
+        - id
+        - name
+        - country
+        - season
+
+    PlayerStats:
+      type: object
+      properties:
+        team:
+          $ref: "#/components/schemas/TeamInfo"
+        league:
+          $ref: "#/components/schemas/LeagueInfo"
+        games:
+          $ref: "#/components/schemas/GamesStats"
+        goals:
+          $ref: "#/components/schemas/GoalsStats"
+        assists:
+          type: ["integer", "null"]
+        passes:
+          $ref: "#/components/schemas/PassesStats"
+        shots:
+          $ref: "#/components/schemas/ShotsStats"
+        cards:
+          $ref: "#/components/schemas/CardsStats"
+        dribbles:
+          $ref: "#/components/schemas/DribblesStats"
+      required:
+        - team
+        - league
+        - games
+        - goals
+
+    GamesStats:
+      type: object
+      properties:
+        appearences:
+          type: ["integer", "null"]
+        lineups:
+          type: ["integer", "null"]
+        minutes:
+          type: ["integer", "null"]
+        rating:
+          type: ["string", "null"]
+      required: []
+
+    GoalsStats:
+      type: object
+      properties:
+        total:
+          type: ["integer", "null"]
+        assists:
+          type: ["integer", "null"]
+        saves:
+          type: ["integer", "null"]
+        conceded:
+          type: ["integer", "null"]
+      required: []
+
+    PassesStats:
+      type: object
+      properties:
+        total:
+          type: ["integer", "null"]
+        key:
+          type: ["integer", "null"]
+        accuracy:
+          type: ["integer", "null"]
+      required: []
+
+    ShotsStats:
+      type: object
+      properties:
+        total:
+          type: ["integer", "null"]
+        on:
+          type: ["integer", "null"]
+      required: []
+
+    CardsStats:
+      type: object
+      properties:
+        yellow:
+          type: ["integer", "null"]
+        yellowred:
+          type: ["integer", "null"]
+        red:
+          type: ["integer", "null"]
+      required: []
+
+    DribblesStats:
+      type: object
+      properties:
+        attempts:
+          type: ["integer", "null"]
+        success:
+          type: ["integer", "null"]
+      required: []
+
+    PlayerWithStats:
+      type: object
+      properties:
+        player:
+          $ref: "#/components/schemas/PlayerInfo"
+        statistics:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerStats"
+      required:
+        - player
+        - statistics
+
+    PlayerSearchResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerWithStats"
+        total:
+          type: integer
+        page:
+          type: integer
+        totalPages:
+          type: integer
+      required:
+        - results
+        - total
+        - page
+        - totalPages
+
+    PlayerDetailResponse:
+      type: object
+      properties:
+        player:
+          $ref: "#/components/schemas/PlayerInfo"
+        statistics:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerStats"
+      required:
+        - player
+        - statistics
+
+    PlayerCompareResponse:
+      type: object
+      properties:
+        player1:
+          $ref: "#/components/schemas/PlayerDetailResponse"
+        player2:
+          $ref: "#/components/schemas/PlayerDetailResponse"
+      required:
+        - player1
+        - player2
+
+    LeaguesResponse:
+      type: object
+      properties:
+        leagues:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeagueInfo"
+      required:
+        - leagues
+
+    TeamsResponse:
+      type: object
+      properties:
+        teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamInfo"
+      required:
+        - teams
+
+    DashboardSummary:
+      type: object
+      properties:
+        topScorer:
+          $ref: "#/components/schemas/PlayerWithStats"
+        topAssist:
+          $ref: "#/components/schemas/PlayerWithStats"
+        totalGoals:
+          type: integer
+        totalAssists:
+          type: integer
+        totalPlayers:
+          type: integer
+        avgGoalsPerGame:
+          type: number
+        leagueName:
+          type: string
+        season:
+          type: integer
+      required:
+        - totalGoals
+        - totalAssists
+        - totalPlayers
+        - avgGoalsPerGame
+        - leagueName
+        - season

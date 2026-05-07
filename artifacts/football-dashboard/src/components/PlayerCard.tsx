@@ -1,24 +1,18 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Target, Zap, Activity, User } from "lucide-react";
+import { MapPin, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 interface PlayerCardProps {
   player: {
     id: number;
     name: string;
-    firstname?: string;
-    lastname?: string;
     photo?: string | null;
     position?: string | null;
     nationality?: string | null;
-    age?: number | null;
   };
   statistics?: Array<{
     team?: { id: number; name: string; logo?: string | null };
-    goals?: { total?: number | null };
-    assists?: number | null;
-    games?: { appearences?: number | null };
   }>;
   index?: number;
 }
@@ -26,17 +20,22 @@ interface PlayerCardProps {
 export function PlayerCard({ player, statistics = [], index = 0 }: PlayerCardProps) {
   const navigate = useNavigate();
   const stat = statistics[0];
-  const goals = stat?.goals?.total ?? 0;
-  const assists = stat?.assists ?? 0;
-  const appearances = stat?.games?.appearences ?? 0;
   const teamName = stat?.team?.name;
   const teamLogo = stat?.team?.logo;
 
   const positionColors: Record<string, string> = {
-    Attacker: "bg-red-500/15 text-red-500",
-    Midfielder: "bg-green-500/15 text-green-500",
-    Defender: "bg-blue-500/15 text-blue-500",
-    Goalkeeper: "bg-yellow-500/15 text-yellow-500",
+    Attacker: "bg-red-500/15 text-red-400",
+    Forward: "bg-red-500/15 text-red-400",
+    Striker: "bg-red-500/15 text-red-400",
+    "Centre-Forward": "bg-red-500/15 text-red-400",
+    "Left Winger": "bg-orange-500/15 text-orange-400",
+    "Right Winger": "bg-orange-500/15 text-orange-400",
+    Midfielder: "bg-green-500/15 text-green-400",
+    "Central Midfielder": "bg-green-500/15 text-green-400",
+    "Attacking Midfielder": "bg-emerald-500/15 text-emerald-400",
+    "Defensive Midfielder": "bg-teal-500/15 text-teal-400",
+    Defender: "bg-blue-500/15 text-blue-400",
+    Goalkeeper: "bg-yellow-500/15 text-yellow-400",
   };
 
   const posClass = player.position
@@ -45,9 +44,9 @@ export function PlayerCard({ player, statistics = [], index = 0 }: PlayerCardPro
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, delay: index * 0.05 }}
+      transition={{ duration: 0.25, delay: Math.min(index * 0.04, 0.4) }}
       onClick={() => navigate(`/players/${player.id}`)}
       data-testid={`card-player-${player.id}`}
       className="bg-card border border-card-border rounded-xl p-4 flex gap-4 cursor-pointer hover:shadow-lg hover:border-primary/30 transition-all duration-200 group"
@@ -59,15 +58,14 @@ export function PlayerCard({ player, statistics = [], index = 0 }: PlayerCardPro
             alt={player.name}
             className="w-16 h-16 rounded-full object-cover border-2 border-border group-hover:border-primary/50 transition-colors"
             onError={(e) => {
-              const target = e.currentTarget as HTMLImageElement;
-              target.style.display = "none";
-              const fallback = target.nextElementSibling as HTMLElement | null;
-              if (fallback) fallback.style.display = "flex";
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+              const next = (e.currentTarget as HTMLImageElement).nextElementSibling as HTMLElement | null;
+              if (next) next.style.display = "flex";
             }}
           />
         ) : null}
         <div
-          className="w-16 h-16 rounded-full bg-muted border-2 border-border flex items-center justify-center"
+          className="w-16 h-16 rounded-full bg-muted border-2 border-border items-center justify-center"
           style={{ display: player.photo ? "none" : "flex" }}
         >
           <User className="w-7 h-7 text-muted-foreground" />
@@ -76,7 +74,7 @@ export function PlayerCard({ player, statistics = [], index = 0 }: PlayerCardPro
 
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h3 className="font-semibold text-foreground text-base truncate group-hover:text-primary transition-colors">
               {player.name}
             </h3>
@@ -96,23 +94,12 @@ export function PlayerCard({ player, statistics = [], index = 0 }: PlayerCardPro
           )}
         </div>
 
-        <div className="flex gap-4 mt-3">
-          <div className="flex items-center gap-1.5" data-testid={`stat-goals-${player.id}`}>
-            <Target className="w-3.5 h-3.5 text-chart-1" />
-            <span className="text-sm font-bold text-foreground">{goals}</span>
-            <span className="text-xs text-muted-foreground">G</span>
+        {player.nationality && (
+          <div className="flex items-center gap-1.5 mt-2">
+            <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">{player.nationality}</span>
           </div>
-          <div className="flex items-center gap-1.5" data-testid={`stat-assists-${player.id}`}>
-            <Zap className="w-3.5 h-3.5 text-chart-2" />
-            <span className="text-sm font-bold text-foreground">{assists}</span>
-            <span className="text-xs text-muted-foreground">A</span>
-          </div>
-          <div className="flex items-center gap-1.5" data-testid={`stat-apps-${player.id}`}>
-            <Activity className="w-3.5 h-3.5 text-chart-3" />
-            <span className="text-sm font-bold text-foreground">{appearances}</span>
-            <span className="text-xs text-muted-foreground">App</span>
-          </div>
-        </div>
+        )}
       </div>
     </motion.div>
   );

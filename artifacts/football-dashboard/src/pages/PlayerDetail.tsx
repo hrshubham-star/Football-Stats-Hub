@@ -1,27 +1,37 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Target, Zap, Activity, Clock, Shield, TrendingUp, User } from "lucide-react";
+import { ArrowLeft, MapPin, Calendar, Ruler, Weight, User, Shield, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { StatCard } from "@/components/StatCard";
 import { ErrorState } from "@/components/ErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
   RadarChart,
   PolarGrid,
   PolarAngleAxis,
   Radar,
+  ResponsiveContainer,
+  Tooltip,
   Legend,
 } from "recharts";
 import { useGetPlayer, getGetPlayerQueryKey } from "@workspace/api-client-react";
 
-const SEASON = 2023;
+function parseHeightCm(height: string | null | undefined): number | null {
+  if (!height) return null;
+  const m = height.match(/([\d.]+)\s*m/i);
+  if (m) return Math.round(parseFloat(m[1]) * 100);
+  const cm = height.match(/(\d+)\s*cm/i);
+  if (cm) return parseInt(cm[1]);
+  return null;
+}
+
+function parseWeightKg(weight: string | null | undefined): number | null {
+  if (!weight) return null;
+  const kg = weight.match(/([\d.]+)\s*kg/i);
+  if (kg) return Math.round(parseFloat(kg[1]));
+  const lbs = weight.match(/([\d.]+)\s*lbs/i);
+  if (lbs) return Math.round(parseFloat(lbs[1]) * 0.453592);
+  return null;
+}
 
 export default function PlayerDetail() {
   const { id } = useParams<{ id: string }>();
@@ -30,38 +40,41 @@ export default function PlayerDetail() {
 
   const { data, isLoading, isError, error, refetch } = useGetPlayer(
     playerId,
-    { season: SEASON },
-    { query: { enabled: !!playerId, queryKey: getGetPlayerQueryKey(playerId, { season: SEASON }) } }
+    {},
+    { query: { enabled: !!playerId, queryKey: getGetPlayerQueryKey(playerId, {}) } }
   );
 
   if (isLoading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+      <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
         <Skeleton className="h-8 w-32" />
         <div className="bg-card border border-card-border rounded-xl p-6 flex gap-6">
-          <Skeleton className="w-24 h-24 rounded-full flex-shrink-0" />
-          <div className="space-y-2 flex-1">
-            <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-4 w-40" />
+          <Skeleton className="w-28 h-28 rounded-full flex-shrink-0" />
+          <div className="space-y-3 flex-1">
+            <Skeleton className="h-7 w-56" />
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-4 w-48" />
+            <div className="flex gap-2 mt-2">
+              <Skeleton className="h-6 w-20" />
+              <Skeleton className="h-6 w-20" />
+            </div>
           </div>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-28" />)}
+          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24" />)}
         </div>
       </div>
     );
   }
 
   if (isError) {
-    const isApiKeyMissing = (error as any)?.status === 503;
     return (
-      <div className="max-w-5xl mx-auto px-4 py-8">
+      <div className="max-w-4xl mx-auto px-4 py-8">
         <Button variant="ghost" onClick={() => navigate(-1)} className="mb-4">
           <ArrowLeft className="w-4 h-4 mr-2" /> Back
         </Button>
         <ErrorState
-          message={isApiKeyMissing ? "Add your RAPIDAPI_KEY in Secrets to see player data." : "Failed to load player."}
+          message={(error as any)?.data?.error ?? "Failed to load player."}
           onRetry={() => refetch()}
         />
       </div>
@@ -70,40 +83,38 @@ export default function PlayerDetail() {
 
   if (!data) return null;
 
-  const { player, statistics } = data;
+  const { player, statistics } = data as any;
   const stat = statistics?.[0];
+  const teamName = stat?.team?.name;
+  const teamLogo = stat?.team?.logo;
+  const description = (player as any).description as string | null | undefined;
 
-  const goals = stat?.goals?.total ?? 0;
-  const assists = stat?.assists ?? stat?.goals?.assists ?? 0;
-  const appearances = stat?.games?.appearences ?? 0;
-  const minutes = stat?.games?.minutes ?? 0;
-  const yellowCards = stat?.cards?.yellow ?? 0;
-  const redCards = stat?.cards?.red ?? 0;
-  const shots = stat?.shots?.total ?? 0;
-  const keyPasses = stat?.passes?.key ?? 0;
-  const dribbles = stat?.dribbles?.success ?? 0;
+  const heightCm = parseHeightCm(player.height);
+  const weightKg = parseWeightKg(player.weight);
 
-  const barData = [
-    { name: "Goals", value: goals, fill: "hsl(var(--chart-1))" },
-    { name: "Assists", value: assists, fill: "hsl(var(--chart-2))" },
-    { name: "Appearances", value: appearances, fill: "hsl(var(--chart-3))" },
-    { name: "Key Passes", value: keyPasses, fill: "hsl(var(--chart-4))" },
-    { name: "Shots", value: shots, fill: "hsl(var(--chart-5))" },
-    { name: "Dribbles", value: dribbles, fill: "hsl(var(--chart-1))" },
-  ];
+  // Build physical radar chart data
+  const hasPhysical = heightCm !== null || weightKg !== null;
+  const radarData = hasPhysical
+    ? [
+        { subject: "Height", A: heightCm ?? 0, fullMark: 210 },
+        { subject: "Weight (kg)", A: weightKg ?? 0, fullMark: 110 },
+        { subject: "Age", A: player.age ?? 0, fullMark: 40 },
+      ]
+    : [];
 
-  const radarMax = Math.max(goals, assists, shots, keyPasses, dribbles, 1);
-  const radarData = [
-    { subject: "Goals", A: goals, fullMark: radarMax },
-    { subject: "Assists", A: assists, fullMark: radarMax },
-    { subject: "Shots", A: shots, fullMark: radarMax },
-    { subject: "Key Passes", A: keyPasses, fullMark: radarMax },
-    { subject: "Dribbles", A: dribbles, fullMark: radarMax },
-    { subject: "Minutes/90", A: Math.round(minutes / 90), fullMark: Math.max(radarMax, appearances) },
-  ];
+  const positionColors: Record<string, string> = {
+    Forward: "bg-red-500/15 text-red-400",
+    Striker: "bg-red-500/15 text-red-400",
+    Attacker: "bg-red-500/15 text-red-400",
+    "Centre-Forward": "bg-red-500/15 text-red-400",
+    Midfielder: "bg-green-500/15 text-green-400",
+    Defender: "bg-blue-500/15 text-blue-400",
+    Goalkeeper: "bg-yellow-500/15 text-yellow-400",
+  };
+  const posClass = player.position ? positionColors[player.position] ?? "bg-primary/15 text-primary" : "";
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
       <Button variant="ghost" onClick={() => navigate(-1)} className="mb-2" data-testid="button-back">
         <ArrowLeft className="w-4 h-4 mr-2" /> Back
       </Button>
@@ -115,45 +126,42 @@ export default function PlayerDetail() {
             <img
               src={player.photo}
               alt={player.name}
-              className="w-24 h-24 rounded-full border-2 border-primary/30 object-cover"
+              className="w-28 h-28 rounded-full border-2 border-primary/30 object-cover"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = "none";
+              }}
             />
           ) : (
-            <div className="w-24 h-24 rounded-full bg-muted flex items-center justify-center border-2 border-border">
-              <User className="w-10 h-10 text-muted-foreground" />
+            <div className="w-28 h-28 rounded-full bg-muted flex items-center justify-center border-2 border-border">
+              <User className="w-12 h-12 text-muted-foreground" />
             </div>
           )}
         </div>
+
         <div className="flex-1">
           <div className="flex items-start gap-3 flex-wrap">
             <h1 className="text-3xl font-bold text-foreground">{player.name}</h1>
-            {stat?.team && (
-              <div className="flex items-center gap-2 mt-1">
-                {stat.team.logo && (
-                  <img src={stat.team.logo} alt={stat.team.name} className="w-6 h-6 object-contain" />
-                )}
-                <span className="text-muted-foreground font-medium">{stat.team.name}</span>
-              </div>
-            )}
           </div>
+
+          {teamName && (
+            <div className="flex items-center gap-2 mt-2">
+              {teamLogo && (
+                <img src={teamLogo} alt={teamName} className="w-6 h-6 object-contain" />
+              )}
+              <span className="text-muted-foreground font-medium">{teamName}</span>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2 mt-3">
             {player.position && (
-              <Badge variant="secondary">{player.position}</Badge>
+              <Badge className={`border-0 ${posClass}`}>{player.position}</Badge>
             )}
             {player.nationality && (
               <Badge variant="outline">{player.nationality}</Badge>
             )}
-            {player.age && (
-              <Badge variant="outline">{player.age} years old</Badge>
-            )}
-            {stat?.league && (
-              <Badge variant="secondary">{stat.league.name}</Badge>
-            )}
-          </div>
-          <div className="flex gap-4 text-sm text-muted-foreground mt-3">
-            {player.height && <span>Height: {player.height}</span>}
-            {player.weight && <span>Weight: {player.weight}</span>}
           </div>
         </div>
+
         <Button
           variant="outline"
           size="sm"
@@ -165,49 +173,75 @@ export default function PlayerDetail() {
         </Button>
       </div>
 
-      {/* Stat Cards */}
+      {/* Bio Stats Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard icon={Target} label="Goals" value={goals} color="text-chart-1" />
-        <StatCard icon={Zap} label="Assists" value={assists} color="text-chart-2" />
-        <StatCard icon={Activity} label="Appearances" value={appearances} color="text-chart-3" />
-        <StatCard icon={Clock} label="Minutes" value={minutes.toLocaleString()} color="text-chart-4" />
+        {player.age && (
+          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-primary" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Age</span>
+            </div>
+            <span className="text-2xl font-bold text-foreground">{player.age}</span>
+          </div>
+        )}
+        {player.nationality && (
+          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-chart-2" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Nationality</span>
+            </div>
+            <span className="text-lg font-bold text-foreground">{player.nationality}</span>
+          </div>
+        )}
+        {player.height && (
+          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Ruler className="w-4 h-4 text-chart-3" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Height</span>
+            </div>
+            <span className="text-lg font-bold text-foreground">{player.height}</span>
+          </div>
+        )}
+        {player.weight && (
+          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Weight className="w-4 h-4 text-chart-4" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Weight</span>
+            </div>
+            <span className="text-lg font-bold text-foreground">{player.weight}</span>
+          </div>
+        )}
+        {player.position && (
+          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-chart-1" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Position</span>
+            </div>
+            <span className="text-lg font-bold text-foreground">{player.position}</span>
+          </div>
+        )}
+        {teamName && (
+          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-chart-5" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Club</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {teamLogo && <img src={teamLogo} alt={teamName} className="w-5 h-5 object-contain" />}
+              <span className="text-base font-bold text-foreground truncate">{teamName}</span>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard icon={TrendingUp} label="Shots" value={shots} />
-        <StatCard icon={Zap} label="Key Passes" value={keyPasses} />
-        <StatCard icon={Shield} label="Yellow Cards" value={yellowCards} color="text-yellow-500" />
-        <StatCard icon={Shield} label="Red Cards" value={redCards} color="text-red-500" />
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Physical Radar */}
+      {radarData.length > 0 && (
         <div className="bg-card border border-card-border rounded-xl p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Performance Stats</h2>
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={barData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis dataKey="name" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
-              <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: "8px",
-                  color: "hsl(var(--foreground))",
-                }}
-              />
-              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="bg-card border border-card-border rounded-xl p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">Skill Radar</h2>
-          <ResponsiveContainer width="100%" height={280}>
+          <h2 className="text-lg font-semibold text-foreground mb-4">Physical Profile</h2>
+          <ResponsiveContainer width="100%" height={260}>
             <RadarChart data={radarData}>
               <PolarGrid stroke="hsl(var(--border))" />
-              <PolarAngleAxis dataKey="subject" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+              <PolarAngleAxis dataKey="subject" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
               <Radar
                 name={player.name}
                 dataKey="A"
@@ -227,36 +261,13 @@ export default function PlayerDetail() {
             </RadarChart>
           </ResponsiveContainer>
         </div>
-      </div>
+      )}
 
-      {/* All Seasons Stats */}
-      {statistics.length > 1 && (
+      {/* Biography */}
+      {description && (
         <div className="bg-card border border-card-border rounded-xl p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4">All Stats by League</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="text-left py-2 pr-4">League</th>
-                  <th className="text-right py-2 px-3">Apps</th>
-                  <th className="text-right py-2 px-3">Goals</th>
-                  <th className="text-right py-2 px-3">Assists</th>
-                  <th className="text-right py-2 px-3">Mins</th>
-                </tr>
-              </thead>
-              <tbody>
-                {statistics.map((s: any, i: number) => (
-                  <tr key={i} className="border-b border-border/50 hover:bg-muted/30">
-                    <td className="py-2 pr-4 font-medium text-foreground">{s.league?.name}</td>
-                    <td className="text-right py-2 px-3 text-muted-foreground">{s.games?.appearences ?? "-"}</td>
-                    <td className="text-right py-2 px-3 font-semibold text-chart-1">{s.goals?.total ?? "-"}</td>
-                    <td className="text-right py-2 px-3 font-semibold text-chart-2">{s.assists ?? s.goals?.assists ?? "-"}</td>
-                    <td className="text-right py-2 px-3 text-muted-foreground">{s.games?.minutes ?? "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <h2 className="text-lg font-semibold text-foreground mb-3">Biography</h2>
+          <p className="text-muted-foreground text-sm leading-relaxed line-clamp-6">{description}</p>
         </div>
       )}
     </div>

@@ -4,7 +4,7 @@ interface SearchState {
   query: string;
   selectedLeague: number | null;
   selectedTeam: number | null;
-  sortBy: "goals" | "assists";
+  sortBy: "name" | "position";
   currentPage: number;
 }
 
@@ -12,7 +12,7 @@ const initialState: SearchState = {
   query: "",
   selectedLeague: null,
   selectedTeam: null,
-  sortBy: "goals",
+  sortBy: "name",
   currentPage: 1,
 };
 
@@ -33,7 +33,7 @@ const searchSlice = createSlice({
       state.selectedTeam = action.payload;
       state.currentPage = 1;
     },
-    setSortBy(state, action: PayloadAction<"goals" | "assists">) {
+    setSortBy(state, action: PayloadAction<"name" | "position">) {
       state.sortBy = action.payload;
     },
     setCurrentPage(state, action: PayloadAction<number>) {
@@ -43,7 +43,7 @@ const searchSlice = createSlice({
       state.query = "";
       state.selectedLeague = null;
       state.selectedTeam = null;
-      state.sortBy = "goals";
+      state.sortBy = "name";
       state.currentPage = 1;
     },
   },

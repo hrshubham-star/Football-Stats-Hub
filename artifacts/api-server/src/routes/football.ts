@@ -15,165 +15,176 @@ import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
-const RAPIDAPI_KEY = process.env.RAPIDAPI_KEY;
-const RAPIDAPI_HOST = "api-football-v1.p.rapidapi.com";
-const BASE_URL = "https://api-football-v1.p.rapidapi.com/v3";
+const SPORTSDB_BASE = "https://www.thesportsdb.com/api/v1/json/3";
 
-function getRapidApiHeaders() {
-  if (!RAPIDAPI_KEY) {
-    throw new Error("RAPIDAPI_KEY is not configured");
-  }
-  return {
-    "x-rapidapi-key": RAPIDAPI_KEY,
-    "x-rapidapi-host": RAPIDAPI_HOST,
-  };
-}
+// League ID → TheSportsDB league name mapping
+const LEAGUE_ID_TO_NAME: Record<number, string> = {
+  39: "English Premier League",
+  140: "Spanish La Liga",
+  78: "German Bundesliga",
+  135: "Italian Serie A",
+  61: "French Ligue 1",
+  2: "UEFA Champions League",
+  3: "UEFA Europa League",
+};
 
-async function fetchFromRapidApi(endpoint: string, params: Record<string, unknown>) {
-  const filteredParams: Record<string, string> = {};
+const LEAGUES = [
+  { id: 39, name: "English Premier League", country: "England" },
+  { id: 140, name: "Spanish La Liga", country: "Spain" },
+  { id: 78, name: "German Bundesliga", country: "Germany" },
+  { id: 135, name: "Italian Serie A", country: "Italy" },
+  { id: 61, name: "French Ligue 1", country: "France" },
+  { id: 2, name: "UEFA Champions League", country: "Europe" },
+  { id: 3, name: "UEFA Europa League", country: "Europe" },
+];
+
+async function fetchFromSportsDb(path: string, params: Record<string, string> = {}): Promise<any> {
+  const url = new URL(`${SPORTSDB_BASE}${path}`);
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null) {
-      filteredParams[key] = String(value);
-    }
+    url.searchParams.set(key, value);
   }
-
-  const response = await axios.get(`${BASE_URL}${endpoint}`, {
-    headers: getRapidApiHeaders(),
-    params: filteredParams,
-  });
-
+  const response = await axios.get(url.toString(), { timeout: 10000 });
   return response.data;
 }
 
-function mapPlayerStats(rawStats: any[]): any[] {
-  return rawStats.map((s: any) => ({
-    team: {
-      id: s.team?.id,
-      name: s.team?.name,
-      logo: s.team?.logo,
-    },
-    league: {
-      id: s.league?.id,
-      name: s.league?.name,
-      country: s.league?.country,
-      logo: s.league?.logo,
-      flag: s.league?.flag,
-      season: s.league?.season,
-    },
-    games: {
-      appearences: s.games?.appearences,
-      lineups: s.games?.lineups,
-      minutes: s.games?.minutes,
-      rating: s.games?.rating,
-    },
-    goals: {
-      total: s.goals?.total,
-      assists: s.goals?.assists,
-      saves: s.goals?.saves,
-      conceded: s.goals?.conceded,
-    },
-    assists: s.goals?.assists,
-    passes: {
-      total: s.passes?.total,
-      key: s.passes?.key,
-      accuracy: s.passes?.accuracy,
-    },
-    shots: {
-      total: s.shots?.total,
-      on: s.shots?.on,
-    },
-    cards: {
-      yellow: s.cards?.yellow,
-      yellowred: s.cards?.yellowred,
-      red: s.cards?.red,
-    },
-    dribbles: {
-      attempts: s.dribbles?.attempts,
-      success: s.dribbles?.success,
-    },
-  }));
+function calculateAge(dateBorn: string): number | null {
+  if (!dateBorn) return null;
+  try {
+    const birth = new Date(dateBorn);
+    const today = new Date();
+    let age = today.getFullYear() - birth.getFullYear();
+    const m = today.getMonth() - birth.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+    return age;
+  } catch {
+    return null;
+  }
 }
 
-function mapPlayerWithStats(raw: any): any {
+function mapSportsDbPlayer(p: any, teamLogoOverride?: string | null): any {
   return {
     player: {
-      id: raw.player?.id,
-      name: raw.player?.name,
-      firstname: raw.player?.firstname,
-      lastname: raw.player?.lastname,
-      age: raw.player?.age,
-      nationality: raw.player?.nationality,
-      photo: raw.player?.photo,
-      position: raw.statistics?.[0]?.games?.position,
-      height: raw.player?.height,
-      weight: raw.player?.weight,
+      id: parseInt(p.idPlayer) || 0,
+      name: p.strPlayer ?? "",
+      firstname: p.strPlayer?.split(" ")[0] ?? null,
+      lastname: p.strPlayer?.split(" ").slice(1).join(" ") ?? null,
+      age: p.dateBorn ? calculateAge(p.dateBorn) : null,
+      nationality: p.strNationality ?? p.strBirthCountry ?? null,
+      photo: p.strThumb ?? p.strCutout ?? null,
+      position: p.strPosition ?? null,
+      height: p.strHeight ?? null,
+      weight: p.strWeight ?? null,
+      description: p.strDescriptionEN ?? null,
     },
-    statistics: mapPlayerStats(raw.statistics ?? []),
+    statistics: [
+      {
+        team: {
+          id: parseInt(p.idTeam) || 0,
+          name: p.strTeam ?? "",
+          logo: teamLogoOverride ?? null,
+        },
+        league: {
+          id: 0,
+          name: p.strLeague ?? "",
+          country: p.strNationality ?? "",
+          logo: null,
+          flag: null,
+          season: 2024,
+        },
+        games: { appearences: null, lineups: null, minutes: null, rating: null },
+        goals: { total: null, assists: null, saves: null, conceded: null },
+        assists: null,
+        passes: { total: null, key: null, accuracy: null },
+        shots: { total: null, on: null },
+        cards: { yellow: null, yellowred: null, red: null },
+        dribbles: { attempts: null, success: null },
+      },
+    ],
   };
+}
+
+// Fetch players for a team from TheSportsDB
+async function fetchPlayersForTeam(teamId: string): Promise<any[]> {
+  try {
+    const data = await fetchFromSportsDb("/lookup_all_players.php", { id: teamId });
+    return Array.isArray(data?.player) ? data.player : [];
+  } catch {
+    return [];
+  }
 }
 
 // GET /api/players/search
 router.get("/players/search", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = SearchPlayersQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  const { query, page, league, team, season } = parsed.data;
+  const { query, page, league, team } = parsed.data;
+  const pageNum = page ?? 1;
+  const pageSize = 10;
 
   try {
-    const data = await fetchFromRapidApi("/players", {
-      search: query,
-      page,
-      league,
-      team,
-      season,
-    });
+    // Search players by name
+    const data = await fetchFromSportsDb("/searchplayers.php", { p: query });
+    let players: any[] = Array.isArray(data?.player) ? data.player : [];
 
-    const results = (data.response ?? []).map(mapPlayerWithStats);
-    const paging = data.paging ?? { current: 1, total: 1 };
+    // Filter by team ID if provided
+    if (team) {
+      players = players.filter((p) => parseInt(p.idTeam) === team);
+    }
 
-    res.json({
-      results,
-      total: data.results ?? results.length,
-      page: paging.current,
-      totalPages: paging.total,
-    });
+    // Filter by league if provided
+    if (league) {
+      const leagueName = LEAGUE_ID_TO_NAME[league];
+      if (leagueName) {
+        // Fetch teams in this league to filter player results
+        try {
+          const teamsData = await fetchFromSportsDb("/search_all_teams.php", { l: leagueName });
+          const teamIds = new Set(
+            (teamsData?.teams ?? []).map((t: any) => t.idTeam)
+          );
+          players = players.filter((p) => teamIds.has(p.idTeam));
+        } catch {
+          // If league filter fails, return all results
+        }
+      }
+    }
+
+    // Pagination
+    const total = players.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const start = (pageNum - 1) * pageSize;
+    const paginated = players.slice(start, start + pageSize);
+
+    const results = paginated.map((p) => mapSportsDbPlayer(p));
+
+    res.json({ results, total, page: pageNum, totalPages });
   } catch (err) {
     req.log.error({ err }, "Failed to search players");
-    res.status(500).json({ error: "Failed to fetch players from API" });
+    res.status(500).json({ error: "Failed to search players" });
   }
 });
 
 // GET /api/players/compare
 router.get("/players/compare", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = ComparePlayersQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  const { player1, player2, season } = parsed.data;
+  const { player1, player2 } = parsed.data;
 
   try {
     const [data1, data2] = await Promise.all([
-      fetchFromRapidApi("/players", { id: player1, season }),
-      fetchFromRapidApi("/players", { id: player2, season }),
+      fetchFromSportsDb("/lookupplayer.php", { id: String(player1) }),
+      fetchFromSportsDb("/lookupplayer.php", { id: String(player2) }),
     ]);
 
-    const p1 = data1.response?.[0];
-    const p2 = data2.response?.[0];
+    const p1 = Array.isArray(data1?.players) ? data1.players[0] : null;
+    const p2 = Array.isArray(data2?.players) ? data2.players[0] : null;
 
     if (!p1 || !p2) {
       res.status(404).json({ error: "One or both players not found" });
@@ -181,8 +192,8 @@ router.get("/players/compare", async (req, res): Promise<void> => {
     }
 
     res.json({
-      player1: mapPlayerWithStats(p1),
-      player2: mapPlayerWithStats(p2),
+      player1: mapSportsDbPlayer(p1),
+      player2: mapSportsDbPlayer(p2),
     });
   } catch (err) {
     req.log.error({ err }, "Failed to compare players");
@@ -192,11 +203,6 @@ router.get("/players/compare", async (req, res): Promise<void> => {
 
 // GET /api/players/:id
 router.get("/players/:id", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const paramsParsed = GetPlayerParams.safeParse({ id: parseInt(rawId, 10) });
   if (!paramsParsed.success) {
@@ -211,29 +217,37 @@ router.get("/players/:id", async (req, res): Promise<void> => {
   }
 
   const { id } = paramsParsed.data;
-  const { season } = queryParsed.data;
 
   try {
-    const data = await fetchFromRapidApi("/players", { id, season });
-    const raw = data.response?.[0];
+    const data = await fetchFromSportsDb("/lookupplayer.php", { id: String(id) });
+    const raw = Array.isArray(data?.players) ? data.players[0] : null;
+
     if (!raw) {
       res.status(404).json({ error: "Player not found" });
       return;
     }
-    res.json(mapPlayerWithStats(raw));
+
+    // Also fetch team badge if possible
+    let teamLogo: string | null = null;
+    if (raw.idTeam) {
+      try {
+        const teamData = await fetchFromSportsDb("/lookupteam.php", { id: raw.idTeam });
+        teamLogo = teamData?.teams?.[0]?.strTeamBadge ?? null;
+      } catch {
+        // ignore
+      }
+    }
+
+    const mapped = mapSportsDbPlayer(raw, teamLogo);
+    res.json(mapped);
   } catch (err) {
     req.log.error({ err }, "Failed to get player");
-    res.status(500).json({ error: "Failed to fetch player from API" });
+    res.status(500).json({ error: "Failed to fetch player" });
   }
 });
 
 // GET /api/leagues
 router.get("/leagues", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = GetLeaguesQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -242,109 +256,134 @@ router.get("/leagues", async (req, res): Promise<void> => {
 
   const { season } = parsed.data;
 
-  try {
-    const data = await fetchFromRapidApi("/leagues", { season, type: "League", current: "true" });
-    const leagues = (data.response ?? []).slice(0, 50).map((item: any) => ({
-      id: item.league?.id,
-      name: item.league?.name,
-      country: item.country?.name,
-      logo: item.league?.logo,
-      flag: item.country?.flag,
-      season,
-    }));
-    res.json({ leagues });
-  } catch (err) {
-    req.log.error({ err }, "Failed to get leagues");
-    res.status(500).json({ error: "Failed to fetch leagues from API" });
-  }
+  res.json({
+    leagues: LEAGUES.map((l) => ({
+      ...l,
+      logo: null,
+      flag: null,
+      season: season ?? 2024,
+    })),
+  });
 });
 
-// GET /api/teams
+// GET /api/teams?league={id}
 router.get("/teams", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = GetTeamsQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  const { league, season } = parsed.data;
+  const { league } = parsed.data;
+  const leagueName = LEAGUE_ID_TO_NAME[league];
+
+  if (!leagueName) {
+    res.json({ teams: [] });
+    return;
+  }
 
   try {
-    const data = await fetchFromRapidApi("/teams", { league, season });
-    const teams = (data.response ?? []).map((item: any) => ({
-      id: item.team?.id,
-      name: item.team?.name,
-      logo: item.team?.logo,
+    const data = await fetchFromSportsDb("/search_all_teams.php", { l: leagueName });
+    const teams = (data?.teams ?? []).map((t: any) => ({
+      id: parseInt(t.idTeam) || 0,
+      name: t.strTeam ?? "",
+      logo: t.strBadge ?? t.strTeamBadge ?? null,
     }));
     res.json({ teams });
   } catch (err) {
     req.log.error({ err }, "Failed to get teams");
-    res.status(500).json({ error: "Failed to fetch teams from API" });
+    res.status(500).json({ error: "Failed to fetch teams" });
   }
 });
 
 // GET /api/dashboard/top-scorers
+// Returns Attackers/Forwards/Strikers from first 3 teams in the league
 router.get("/dashboard/top-scorers", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = GetTopScorersQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  const { league, season } = parsed.data;
+  const { league } = parsed.data;
+  const leagueName = LEAGUE_ID_TO_NAME[league] ?? "English Premier League";
 
   try {
-    const data = await fetchFromRapidApi("/players/topscorers", { league, season });
-    const results = (data.response ?? []).map(mapPlayerWithStats);
+    const teamsData = await fetchFromSportsDb("/search_all_teams.php", { l: leagueName });
+    const teams: any[] = teamsData?.teams ?? [];
+
+    // Fetch players from first 2 teams in parallel
+    const teamSlice = teams.slice(0, 2);
+    const playerArrays = await Promise.all(
+      teamSlice.map((t) => fetchPlayersForTeam(t.idTeam))
+    );
+
+    // Map team badge by team ID
+    const teamBadgeMap: Record<string, string | null> = {};
+    teamSlice.forEach((t) => {
+      teamBadgeMap[t.idTeam] = t.strBadge ?? t.strTeamBadge ?? null;
+    });
+
+    // Flatten and filter to attack positions
+    const attackPositions = new Set(["forward", "striker", "attacker", "centre-forward", "left winger", "right winger"]);
+    const allPlayers: any[] = playerArrays.flat();
+    const attackers = allPlayers.filter(
+      (p) => attackPositions.has((p.strPosition ?? "").toLowerCase())
+    );
+
+    const results = attackers.map((p) => mapSportsDbPlayer(p, teamBadgeMap[p.idTeam] ?? null));
+
     res.json({ results, total: results.length, page: 1, totalPages: 1 });
   } catch (err) {
     req.log.error({ err }, "Failed to get top scorers");
-    res.status(500).json({ error: "Failed to fetch top scorers from API" });
+    res.status(500).json({ error: "Failed to fetch top scorers" });
   }
 });
 
 // GET /api/dashboard/top-assists
+// Returns Midfielders from first 3 teams in the league
 router.get("/dashboard/top-assists", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = GetTopAssistsQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  const { league, season } = parsed.data;
+  const { league } = parsed.data;
+  const leagueName = LEAGUE_ID_TO_NAME[league] ?? "English Premier League";
 
   try {
-    const data = await fetchFromRapidApi("/players/topassists", { league, season });
-    const results = (data.response ?? []).map(mapPlayerWithStats);
+    const teamsData = await fetchFromSportsDb("/search_all_teams.php", { l: leagueName });
+    const teams: any[] = teamsData?.teams ?? [];
+
+    // Fetch players from first 2 teams in parallel
+    const teamSlice = teams.slice(0, 2);
+    const playerArrays = await Promise.all(
+      teamSlice.map((t) => fetchPlayersForTeam(t.idTeam))
+    );
+
+    const teamBadgeMap: Record<string, string | null> = {};
+    teamSlice.forEach((t) => {
+      teamBadgeMap[t.idTeam] = t.strBadge ?? t.strTeamBadge ?? null;
+    });
+
+    const midPositions = new Set(["midfielder", "defensive midfielder", "attacking midfielder", "central midfielder", "left midfielder", "right midfielder"]);
+    const allPlayers: any[] = playerArrays.flat();
+    const midfielders = allPlayers.filter(
+      (p) => midPositions.has((p.strPosition ?? "").toLowerCase())
+    );
+
+    const results = midfielders.map((p) => mapSportsDbPlayer(p, teamBadgeMap[p.idTeam] ?? null));
+
     res.json({ results, total: results.length, page: 1, totalPages: 1 });
   } catch (err) {
     req.log.error({ err }, "Failed to get top assists");
-    res.status(500).json({ error: "Failed to fetch top assists from API" });
+    res.status(500).json({ error: "Failed to fetch top assists" });
   }
 });
 
 // GET /api/dashboard/summary
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
-  if (!RAPIDAPI_KEY) {
-    res.status(503).json({ error: "RAPIDAPI_KEY is not configured. Please add it to your secrets." });
-    return;
-  }
-
   const parsed = GetDashboardSummaryQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -352,46 +391,41 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
   }
 
   const { league, season } = parsed.data;
+  const leagueName = LEAGUE_ID_TO_NAME[league] ?? "English Premier League";
 
   try {
-    const [scorersData, assistsData, leagueData] = await Promise.all([
-      fetchFromRapidApi("/players/topscorers", { league, season }),
-      fetchFromRapidApi("/players/topassists", { league, season }),
-      fetchFromRapidApi("/leagues", { id: league, season }),
-    ]);
+    const teamsData = await fetchFromSportsDb("/search_all_teams.php", { l: leagueName });
+    const teams: any[] = teamsData?.teams ?? [];
 
-    const scorers = (scorersData.response ?? []).map(mapPlayerWithStats);
-    const assists = (assistsData.response ?? []).map(mapPlayerWithStats);
-    const leagueInfo = leagueData.response?.[0];
+    // Fetch players for first 2 teams to get sample data
+    const teamSlice = teams.slice(0, 2);
+    const playerArrays = await Promise.all(
+      teamSlice.map((t) => fetchPlayersForTeam(t.idTeam))
+    );
+    const allPlayers: any[] = playerArrays.flat();
 
-    const totalGoals = scorers.reduce((sum: number, p: any) => {
-      const goals = p.statistics?.[0]?.goals?.total ?? 0;
-      return sum + goals;
-    }, 0);
+    const teamBadgeMap: Record<string, string | null> = {};
+    teamSlice.forEach((t) => {
+      teamBadgeMap[t.idTeam] = t.strBadge ?? t.strTeamBadge ?? null;
+    });
 
-    const totalAssists = assists.reduce((sum: number, p: any) => {
-      const a = p.statistics?.[0]?.goals?.assists ?? 0;
-      return sum + a;
-    }, 0);
-
-    const totalMinutes = scorers.reduce((sum: number, p: any) => {
-      const mins = p.statistics?.[0]?.games?.minutes ?? 0;
-      return sum + mins;
-    }, 0);
-
-    const avgGoalsPerGame = totalMinutes > 0
-      ? parseFloat((totalGoals / (totalMinutes / 90)).toFixed(2))
-      : 0;
+    // Pick a featured player as "top scorer" (first forward found)
+    const topForward = allPlayers.find((p) =>
+      ["forward", "striker", "attacker"].includes((p.strPosition ?? "").toLowerCase())
+    );
+    const topMid = allPlayers.find((p) =>
+      ["midfielder", "central midfielder", "attacking midfielder"].includes((p.strPosition ?? "").toLowerCase())
+    );
 
     res.json({
-      topScorer: scorers[0] ?? null,
-      topAssist: assists[0] ?? null,
-      totalGoals,
-      totalAssists,
-      totalPlayers: scorers.length,
-      avgGoalsPerGame,
-      leagueName: leagueInfo?.league?.name ?? "Unknown League",
-      season,
+      topScorer: topForward ? mapSportsDbPlayer(topForward, teamBadgeMap[topForward.idTeam] ?? null) : null,
+      topAssist: topMid ? mapSportsDbPlayer(topMid, teamBadgeMap[topMid.idTeam] ?? null) : null,
+      totalGoals: 0,
+      totalAssists: 0,
+      totalPlayers: teams.length,
+      avgGoalsPerGame: 0,
+      leagueName,
+      season: season ?? 2024,
     });
   } catch (err) {
     req.log.error({ err }, "Failed to get dashboard summary");

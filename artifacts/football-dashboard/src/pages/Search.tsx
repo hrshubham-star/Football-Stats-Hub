@@ -30,7 +30,13 @@ import {
   getSearchPlayersQueryKey,
 } from "@workspace/api-client-react";
 
-const SEASON = 2023;
+const POPULAR_LEAGUES = [
+  { id: 39, name: "Premier League" },
+  { id: 140, name: "La Liga" },
+  { id: 78, name: "Bundesliga" },
+  { id: 135, name: "Serie A" },
+  { id: 61, name: "Ligue 1" },
+];
 
 export default function Search() {
   const [searchParams] = useSearchParams();
@@ -41,7 +47,7 @@ export default function Search() {
   const [inputValue, setInputValue] = useState(query || searchParams.get("query") || "");
   const [allResults, setAllResults] = useState<any[]>([]);
 
-  // Sync URL param to redux on mount
+  // Sync URL param on mount
   useEffect(() => {
     const urlQuery = searchParams.get("query");
     if (urlQuery && urlQuery !== query) {
@@ -50,10 +56,14 @@ export default function Search() {
     }
   }, []);
 
-  // Debounce input → redux
+  // Debounce input → redux (300ms)
   useEffect(() => {
     const timer = setTimeout(() => {
-      dispatch(setQuery(inputValue));
+      if (inputValue !== query) {
+        dispatch(setQuery(inputValue));
+        dispatch(setCurrentPage(1));
+        setAllResults([]);
+      }
     }, 300);
     return () => clearTimeout(timer);
   }, [inputValue, dispatch]);
@@ -65,7 +75,6 @@ export default function Search() {
         page: currentPage,
         league: selectedLeague ?? undefined,
         team: selectedTeam ?? undefined,
-        season: SEASON,
       }),
     [query, currentPage, selectedLeague, selectedTeam]
   );
@@ -76,7 +85,6 @@ export default function Search() {
       page: currentPage,
       league: selectedLeague ?? undefined,
       team: selectedTeam ?? undefined,
-      season: SEASON,
     },
     {
       query: {
@@ -86,13 +94,12 @@ export default function Search() {
     }
   );
 
-  const { data: leaguesData } = useGetLeagues({ season: SEASON });
   const { data: teamsData } = useGetTeams(
-    { league: selectedLeague!, season: SEASON },
-    { query: { enabled: !!selectedLeague } }
+    { league: selectedLeague! },
+    { query: { enabled: !!selectedLeague, queryKey: ["teams", selectedLeague] as any } }
   );
 
-  // Accumulate pages
+  // Accumulate paginated results
   useEffect(() => {
     if (data?.results) {
       if (currentPage === 1) {
@@ -110,6 +117,7 @@ export default function Search() {
   const handleLeagueChange = useCallback(
     (val: string) => {
       dispatch(setSelectedLeague(val === "all" ? null : Number(val)));
+      setAllResults([]);
     },
     [dispatch]
   );
@@ -117,31 +125,30 @@ export default function Search() {
   const handleTeamChange = useCallback(
     (val: string) => {
       dispatch(setSelectedTeam(val === "all" ? null : Number(val)));
+      setAllResults([]);
     },
     [dispatch]
   );
 
   const sortedResults = useMemo(() => {
     return [...allResults].sort((a, b) => {
-      const aStat = a.statistics?.[0];
-      const bStat = b.statistics?.[0];
-      if (sortBy === "goals") {
-        return (bStat?.goals?.total ?? 0) - (aStat?.goals?.total ?? 0);
+      if (sortBy === "position") {
+        const posA = a.player?.position ?? "z";
+        const posB = b.player?.position ?? "z";
+        return posA.localeCompare(posB);
       }
-      return (bStat?.assists ?? 0) - (aStat?.assists ?? 0);
+      // Default: sort by name
+      return (a.player?.name ?? "").localeCompare(b.player?.name ?? "");
     });
   }, [allResults, sortBy]);
 
-  const isApiKeyMissing =
-    isError && (error as any)?.status === 503;
-
-  const hasMore = data ? currentPage < data.totalPages : false;
+  const hasMore = data ? currentPage < (data.totalPages ?? 1) : false;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-foreground mb-2">Player Search</h1>
-        <p className="text-muted-foreground">Search for any football player and explore their stats</p>
+        <p className="text-muted-foreground">Search for any football player and explore their profile</p>
       </div>
 
       {/* Search + Filters */}
@@ -169,25 +176,21 @@ export default function Search() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All leagues</SelectItem>
-              {leaguesData?.leagues?.map((l: any) => (
-                <SelectItem key={l.id} value={String(l.id)}>
-                  {l.name}
-                </SelectItem>
+              {POPULAR_LEAGUES.map((l) => (
+                <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
               ))}
             </SelectContent>
           </Select>
 
-          {selectedLeague && teamsData?.teams && (
+          {selectedLeague && teamsData?.teams && teamsData.teams.length > 0 && (
             <Select value={selectedTeam ? String(selectedTeam) : "all"} onValueChange={handleTeamChange}>
-              <SelectTrigger className="w-44" data-testid="select-filter-team">
+              <SelectTrigger className="w-48" data-testid="select-filter-team">
                 <SelectValue placeholder="All teams" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All teams</SelectItem>
                 {teamsData.teams.map((t: any) => (
-                  <SelectItem key={t.id} value={String(t.id)}>
-                    {t.name}
-                  </SelectItem>
+                  <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -197,20 +200,20 @@ export default function Search() {
             <ArrowUpDown className="w-4 h-4 text-muted-foreground" />
             <span className="text-sm text-muted-foreground">Sort:</span>
             <Button
-              variant={sortBy === "goals" ? "default" : "outline"}
+              variant={sortBy === "name" ? "default" : "outline"}
               size="sm"
-              onClick={() => dispatch(setSortBy("goals"))}
-              data-testid="button-sort-goals"
+              onClick={() => dispatch(setSortBy("name"))}
+              data-testid="button-sort-name"
             >
-              Goals
+              Name
             </Button>
             <Button
-              variant={sortBy === "assists" ? "default" : "outline"}
+              variant={sortBy === "position" ? "default" : "outline"}
               size="sm"
-              onClick={() => dispatch(setSortBy("assists"))}
-              data-testid="button-sort-assists"
+              onClick={() => dispatch(setSortBy("position"))}
+              data-testid="button-sort-position"
             >
-              Assists
+              Position
             </Button>
           </div>
         </div>
@@ -223,14 +226,10 @@ export default function Search() {
           description="Enter at least 2 characters to search for players."
         />
       ) : isError ? (
-        isApiKeyMissing ? (
-          <EmptyState isApiKeyMissing />
-        ) : (
-          <ErrorState
-            message={(error as any)?.data?.error ?? "Failed to search players."}
-            onRetry={() => refetch()}
-          />
-        )
+        <ErrorState
+          message={(error as any)?.data?.error ?? "Failed to search players."}
+          onRetry={() => refetch()}
+        />
       ) : isLoading && currentPage === 1 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -238,12 +237,15 @@ export default function Search() {
           ))}
         </div>
       ) : sortedResults.length === 0 ? (
-        <EmptyState title="No players found" description={`No results for "${query}". Try a different name.`} />
+        <EmptyState
+          title="No players found"
+          description={`No results for "${query}". Try a different name.`}
+        />
       ) : (
         <>
           <div className="flex items-center justify-between mb-4">
             <p className="text-sm text-muted-foreground">
-              {data?.total ? `${data.total} players found` : `${sortedResults.length} results`}
+              {data?.total !== undefined ? `${data.total} player${data.total !== 1 ? "s" : ""} found` : `${sortedResults.length} results`}
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -52,7 +52,7 @@ export default function Home() {
               analyzed
             </h1>
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto mb-10">
-              Search players, explore stats, compare legends. All powered by live API-Football data.
+              Search players, explore profiles, compare legends. Powered by TheSportsDB — no API key required.
             </p>
 
             <form onSubmit={handleSearch} className="flex gap-2 max-w-xl mx-auto">
